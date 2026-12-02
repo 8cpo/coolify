@@ -2860,6 +2860,126 @@ class ApplicationsController extends Controller
     }
 
     #[OA\Get(
+        summary: 'Get application metrics.',
+        description: 'Get application metrics by UUID. Returns CPU, memory, and network (rx/tx) metrics.',
+        path: '/applications/{uuid}/metrics',
+        operationId: 'get-application-metrics-by-uuid',
+        security: [
+            ['bearerAuth' => []],
+        ],
+        tags: ['Applications'],
+        parameters: [
+            new OA\Parameter(
+                name: 'uuid',
+                in: 'path',
+                description: 'UUID of the application.',
+                required: true,
+                schema: new OA\Schema(
+                    type: 'string',
+                )
+            ),
+            new OA\Parameter(
+                name: 'interval',
+                in: 'query',
+                description: 'Interval in minutes. Allowed values: 5, 10, 30, 60, 720, 10080, 43200.',
+                required: false,
+                schema: new OA\Schema(
+                    type: 'integer',
+                    default: 5,
+                    enum: [5, 10, 30, 60, 720, 10080, 43200],
+                )
+            ),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Get application metrics by UUID.',
+                content: [
+                    new OA\MediaType(
+                        mediaType: 'application/json',
+                        schema: new OA\Schema(
+                            type: 'object',
+                            properties: [
+                                'cpu' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                'memory' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                'network' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'rx' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                        'tx' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                    ],
+                                ],
+                            ]
+                        )
+                    ),
+                ]
+            ),
+            new OA\Response(
+                response: 401,
+                ref: '#/components/responses/401',
+            ),
+            new OA\Response(
+                response: 400,
+                ref: '#/components/responses/400',
+            ),
+            new OA\Response(
+                response: 404,
+                ref: '#/components/responses/404',
+            ),
+        ]
+    )]
+    public function metrics_by_uuid(Request $request)
+    {
+        $teamId = getTeamIdFromToken();
+        if (is_null($teamId)) {
+            return invalidTokenResponse();
+        }
+        $uuid = $request->route('uuid');
+        if (! $uuid) {
+            return response()->json(['message' => 'UUID is required.'], 400);
+        }
+        $application = Application::ownedByCurrentTeamAPI($teamId)->where('uuid', $request->route('uuid'))->first();
+        if (! $application) {
+            return response()->json(['message' => 'Application not found.'], 404);
+        }
+
+        $this->authorize('view', $application);
+
+        $allowedIntervals = [5, 10, 30, 60, 720, 10080, 43200];
+        $interval = (int) $request->query('interval', 5);
+        if (! in_array($interval, $allowedIntervals, true)) {
+            return response()->json(['message' => 'Invalid interval. Allowed values: '.implode(', ', $allowedIntervals).'.'], 422);
+        }
+
+        if ($application->build_pack === 'dockercompose') {
+            return response()->json(['message' => 'Metrics are not available for Docker Compose applications.'], 400);
+        }
+
+        $server = $application->destination?->server;
+        if (! $server || ! $server->isMetricsEnabled()) {
+            return response()->json(['message' => 'Metrics are not enabled for this server.'], 400);
+        }
+
+        try {
+            $application->prefetchMetrics(['cpu', 'memory', 'network'], $interval);
+            $cpu = $application->getCpuMetrics($interval);
+            $memory = $application->getMemoryMetrics($interval);
+            $network = $application->getNetworkMetrics($interval);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'cpu' => $cpu ?? [],
+            'memory' => $memory ?? [],
+            'network' => [
+                'rx' => data_get($network, 'rx', []),
+                'tx' => data_get($network, 'tx', []),
+            ],
+        ]);
+    }
+
+    #[OA\Get(
         summary: 'Get application logs.',
         description: 'Get application logs by UUID. Requires the `read:sensitive` or `root` token ability.',
         path: '/applications/{uuid}/logs',
