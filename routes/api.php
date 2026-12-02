@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ResourcesController;
 use App\Http\Controllers\Api\S3StoragesController;
 use App\Http\Controllers\Api\ScheduledTasksController;
+use App\Http\Controllers\Api\FileBrowserController;
 use App\Http\Controllers\Api\SecretManagerController;
 use App\Http\Controllers\Api\SecurityController;
 use App\Http\Controllers\Api\SentinelController;
@@ -281,6 +282,13 @@ Route::group([
         Route::get('/{resource_type}/{uuid}/secret-manager/keys', [SecretManagerController::class, 'keys'])->middleware(['api.ability:write']);
         Route::post('/{resource_type}/{uuid}/secret-manager/references', [SecretManagerController::class, 'addReference'])->middleware(['api.ability:write']);
         Route::post('/{resource_type}/{uuid}/secret-manager/import', [SecretManagerController::class, 'import'])->middleware(['api.ability:write']);
+
+        Route::get('/{resource_type}/{uuid}/files', [FileBrowserController::class, 'index'])->middleware(['api.ability:read']);
+        Route::get('/{resource_type}/{uuid}/files/content', [FileBrowserController::class, 'content'])->middleware(['api.ability:read:sensitive']);
+        Route::put('/{resource_type}/{uuid}/files/content', [FileBrowserController::class, 'updateContent'])->middleware(['api.ability:write']);
+        Route::post('/{resource_type}/{uuid}/files/directory', [FileBrowserController::class, 'createDirectory'])->middleware(['api.ability:write']);
+        Route::post('/{resource_type}/{uuid}/files/file', [FileBrowserController::class, 'createFile'])->middleware(['api.ability:write']);
+        Route::delete('/{resource_type}/{uuid}/files', [FileBrowserController::class, 'destroy'])->middleware(['api.ability:delete']);
     });
 
     Route::get('/applications/{uuid}/dns', [DnsController::class, 'applicationStatus'])->middleware(['api.ability:read']);
