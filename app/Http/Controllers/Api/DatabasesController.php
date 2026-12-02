@@ -560,12 +560,12 @@ class DatabasesController extends Controller
             new OA\Parameter(
                 name: 'interval',
                 in: 'query',
-                description: 'Interval in minutes. Allowed values: 5, 10, 30, 60, 720, 10080, 43200.',
+                description: 'Interval in minutes. Allowed values: 5, 10, 30, 60, 720, 1440, 10080, 43200.',
                 required: false,
                 schema: new OA\Schema(
                     type: 'integer',
                     default: 5,
-                    enum: [5, 10, 30, 60, 720, 10080, 43200],
+                    enum: [5, 10, 30, 60, 720, 1440, 10080, 43200],
                 )
             ),
         ],
@@ -624,7 +624,7 @@ class DatabasesController extends Controller
 
         $this->authorize('view', $database);
 
-        $allowedIntervals = [5, 10, 30, 60, 720, 10080, 43200];
+        $allowedIntervals = [5, 10, 30, 60, 720, 1440, 10080, 43200];
         $interval = (int) $request->query('interval', 5);
         if (! in_array($interval, $allowedIntervals, true)) {
             return response()->json(['message' => 'Invalid interval. Allowed values: '.implode(', ', $allowedIntervals).'.'], 422);
