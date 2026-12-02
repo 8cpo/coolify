@@ -538,6 +538,122 @@ class DatabasesController extends Controller
         return response()->json($this->removeSensitiveData($database, loadNestedServerSecrets: true));
     }
 
+    #[OA\Get(
+        summary: 'Get database metrics.',
+        description: 'Get database metrics by UUID. Returns CPU, memory, and network (rx/tx) metrics.',
+        path: '/databases/{uuid}/metrics',
+        operationId: 'get-database-metrics-by-uuid',
+        security: [
+            ['bearerAuth' => []],
+        ],
+        tags: ['Databases'],
+        parameters: [
+            new OA\Parameter(
+                name: 'uuid',
+                in: 'path',
+                description: 'UUID of the database.',
+                required: true,
+                schema: new OA\Schema(
+                    type: 'string',
+                )
+            ),
+            new OA\Parameter(
+                name: 'interval',
+                in: 'query',
+                description: 'Interval in minutes. Allowed values: 5, 10, 30, 60, 720, 10080, 43200.',
+                required: false,
+                schema: new OA\Schema(
+                    type: 'integer',
+                    default: 5,
+                    enum: [5, 10, 30, 60, 720, 10080, 43200],
+                )
+            ),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Get database metrics by UUID.',
+                content: [
+                    new OA\MediaType(
+                        mediaType: 'application/json',
+                        schema: new OA\Schema(
+                            type: 'object',
+                            properties: [
+                                'cpu' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                'memory' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                'network' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'rx' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                        'tx' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                                    ],
+                                ],
+                            ]
+                        )
+                    ),
+                ]
+            ),
+            new OA\Response(
+                response: 401,
+                ref: '#/components/responses/401',
+            ),
+            new OA\Response(
+                response: 400,
+                ref: '#/components/responses/400',
+            ),
+            new OA\Response(
+                response: 404,
+                ref: '#/components/responses/404',
+            ),
+        ]
+    )]
+    public function metrics_by_uuid(Request $request)
+    {
+        $teamId = getTeamIdFromToken();
+        if (is_null($teamId)) {
+            return invalidTokenResponse();
+        }
+        $uuid = $request->route('uuid');
+        if (! $uuid) {
+            return response()->json(['message' => 'UUID is required.'], 400);
+        }
+        $database = queryDatabaseByUuidWithinTeam($uuid, $teamId);
+        if (! $database) {
+            return response()->json(['message' => 'Database not found.'], 404);
+        }
+
+        $this->authorize('view', $database);
+
+        $allowedIntervals = [5, 10, 30, 60, 720, 10080, 43200];
+        $interval = (int) $request->query('interval', 5);
+        if (! in_array($interval, $allowedIntervals, true)) {
+            return response()->json(['message' => 'Invalid interval. Allowed values: '.implode(', ', $allowedIntervals).'.'], 422);
+        }
+
+        $server = $database->destination?->server;
+        if (! $server || ! $server->isMetricsEnabled()) {
+            return response()->json(['message' => 'Metrics are not enabled for this server.'], 400);
+        }
+
+        try {
+            $database->prefetchMetrics(['cpu', 'memory', 'network'], $interval);
+            $cpu = $database->getCpuMetrics($interval);
+            $memory = $database->getMemoryMetrics($interval);
+            $network = $database->getNetworkMetrics($interval);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+
+        return response()->json([
+            'cpu' => $cpu ?? [],
+            'memory' => $memory ?? [],
+            'network' => [
+                'rx' => data_get($network, 'rx', []),
+                'tx' => data_get($network, 'tx', []),
+            ],
+        ]);
+    }
+
     #[OA\Patch(
         summary: 'Update',
         description: 'Update database by UUID.',
